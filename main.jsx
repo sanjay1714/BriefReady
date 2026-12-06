@@ -1,0 +1,74 @@
+import React,{useState as state,useEffect} from 'react'
+import {createRoot} from 'react-dom/client'
+import {ArrowRight,Sun,Moon,Plus,Check,Layers,FileText,FolderOpen,ChevronRight,Copy,Network,MessagesSquare,ScanLine,Printer,Trash2,UserRound,Cloud,PenLine,X,History,ShieldCheck,ArrowUpRight,CornerDownRight} from 'lucide-react'
+import {createClient} from '@supabase/supabase-js'
+import {analyze,sample,reply} from './rules.mjs'
+import './style.css'
+const fresh=()=>({id:crypto.randomUUID(),name:'Untitled website',sources:[],edits:{},fork:'',ideas:[],done:[]})
+const tabs=['Evidence','Scope map','Questions','Brief']
+const colors={Confirmed:'green',Unclear:'yellow',Missing:'red',Excluded:'purple'}
+function App(){
+const [all,save]=state(()=>JSON.parse(sessionStorage.briefready||'[]')),[id,choose]=state(''),[view,go]=state('Home'),[draft,type]=state(''),[key,pick]=state('Pages'),[light,toggle]=state(false),[modal,show]=state(''),[note,say]=state(''),[api,setApi]=state(null),[db,setDb]=state(null),[user,login]=state(null),[busy,wait]=state(false),[ai,enable]=state(false),[angle,rotate]=state(0)
+useEffect(()=>{sessionStorage.briefready=JSON.stringify(all)},[all])
+useEffect(()=>{if(location.protocol==='file:')return
+fetch('/api/health').then(r=>r.json()).then(c=>{setApi(c);if(c.url&&c.key){let s=createClient(c.url,c.key);setDb(s);s.auth.onAuthStateChange((_,session)=>login(session?.user))}}).catch(()=>{})},[])
+useEffect(()=>{if(note){let t=setTimeout(()=>say(''),3500);return()=>clearTimeout(t)}},[note])
+const p=all.find(x=>x.id===id)||fresh(),rows=analyze(p.sources,p.edits),selected=rows.find(x=>x.key===key)||rows[0],ok=rows.filter(x=>x.status==='Confirmed'),excluded=rows.filter(x=>x.status==='Excluded'),open=rows.filter(x=>['Missing','Unclear'].includes(x.status)).sort((a,b)=>b.score-a.score)
+function put(x){save(a=>[x,...a.filter(y=>y.id!==x.id)]);choose(x.id)}
+function update(data){put({...p,...data})}
+function start(example=false){let x=fresh();if(example){x.name='Oak & Co. website';x.sources=[sample]}put(x);type('');pick('Design');go(example?'Evidence':'Request');show('')}
+function select(x){choose(x.id);type('');go(x.sources.length?'Evidence':'Request');show('')}
+async function submit(){
+ if(!draft.trim()||busy)return
+ if(p.custom!=null&&!confirm('Replace your edited draft with a regenerated brief?'))return
+ let sources=[...p.sources,draft.trim()],ideas=[],aiStatus='',edits={...p.edits}
+ for(let r of analyze(sources))if(r.id===sources.length-1&&r.status!=='Unclear')delete edits[r.key]
+ wait(true)
+ if(ai&&api?.ai)try{let res=await fetch(p.sources.length?'/api/clarify':'/api/analyze',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sources}),signal:AbortSignal.timeout(48000)})
+ let data=await res.json()
+ if(!res.ok)aiStatus=typeof data.detail==='string'?data.detail:'Request rejected · '+res.status
+ else{ideas=data.items;aiStatus=ideas.length?'Gemini suggestions + local rules':'Gemini responded · no matching suggestions'}}catch{aiStatus='Connection interrupted or timed out. Local rules only.'}
+ update({sources,ideas,aiStatus,edits,custom:null,done:[]});type('');wait(false);pick('Pages');go('Evidence')
+}
+const previous=p.sources.length>1?analyze(p.sources.slice(0,-1)):[]
+const changes=previous.length?rows.filter(r=>{let old=previous.find(x=>x.key===r.key);return !old||old.status!==r.status||old.value!==r.value}):[]
+const tasks=ok.filter(r=>!['Website','Content','Deadline','Acceptance','Budget'].includes(r.key)).flatMap(r=>r.key==='Pages'&&r.value.includes(' · ')?r.value.split(' · ')[1].split(', '):[r.value])
+const question=r=>r.key==='Design'&&p.fork?'Do you mean '+p.fork+'? Please share a reference and name the approver.':r.question
+const part=(title,list)=>title+'\n'+(list.map(x=>'• '+x).join('\n')||'None yet')+'\n\n'
+const brief=part('Deliverables checklist',tasks.map(t=>((p.done||[]).includes(t)?'[x] ':'[ ] ')+t))+part('Confirmed scope',ok.filter(r=>r.key!=='Content').map(r=>r.key+' — '+r.value))+part('Content responsibility',ok.filter(r=>r.key==='Content').map(r=>r.q))+part('Excluded',excluded.map(r=>r.key))+part('Open questions',open.map(question))+part('Evidence',rows.filter(r=>r.q&&!r.manual).map(r=>r.key+' · Message '+(r.id+1)+' — '+r.q))
+async function copy(t){try{await navigator.clipboard.writeText(t);say('Copied to clipboard')}catch{prompt('Copy this text',t)}}
+async function cloud(action){
+ try{
+ if(action==='save'){let {error}=await db.from('projects').upsert({id:p.id,owner:user.id,data:p});if(error)throw error;say('Saved to your account')}
+ else{let {data,error}=await db.from('projects').select('data');if(error)throw error;if(!confirm('Load cloud versions over matching local projects?'))return;save(a=>[...data.map(x=>x.data),...a.filter(y=>!data.some(x=>x.data.id===y.id))]);show('Projects')}
+ }catch(e){say(e.message)}
+}
+const submitBox=<><textarea aria-label="Client message" maxLength={8000} value={draft} onChange={e=>type(e.target.value)} placeholder={p.sources.length?'Paste the client’s reply…':'Paste the client’s message here…'}/>{api?.ai&&<label><input type="checkbox" checked={ai} onChange={e=>enable(e.target.checked)}/> Send all messages to Gemini for suggestions. Remove sensitive data first.</label>}<div className="line"><button className="link" onClick={()=>type(p.sources.length?reply:sample)}>Use sample {p.sources.length?'reply':'request'}</button><button className="primary" disabled={!draft.trim()||busy} onClick={submit}>{busy?'Checking…':p.sources.length?'Update scope':'Analyse request'} <ArrowRight/></button></div></>
+return <div className={light?'app light':'app'}>
+<header><div className="wrap line"><button className="brand" onClick={()=>go('Home')}><i/>BriefReady</button><div className="tools"><button onClick={()=>show('Projects')}><FolderOpen/>Projects</button><button aria-label="Switch theme" onClick={()=>toggle(!light)}>{light?<Moon/>:<Sun/>}</button><button aria-label="Account" onClick={()=>show('Account')}><UserRound/></button></div></div></header>
+{view==='Home'?<main className="wrap">
+<section className="hero" onPointerMove={e=>{e.currentTarget.style.setProperty('--tilt',(e.clientX/innerWidth-.5)*22+'deg')}}>
+<div><small><span className="dot"/> WEBSITE PROJECTS</small><h1>Every promise<br/>needs <em>proof.</em></h1><p>Turn a client message into a project brief. Trace each requirement to its source and ask what’s missing.</p><div className="tools"><button className="primary" onClick={()=>start()}>New project <ArrowRight/></button><button className="outline" onClick={()=>start(true)}>Try a sample <ArrowUpRight/></button></div></div>
+<div className="art" aria-hidden="true"><div className="stack">{[2,1,0].map(n=><div className={'sheet s'+n} key={n}><div className="fold"/>{[0,1,2].map(j=><div key={j} className="stroke"><Check/><b/></div>)}</div>)}</div></div></section>
+<section className="steps">{[[ScanLine,'Trace the evidence','Select a requirement to find the client’s exact words.'],[Network,'Map the scope','Reveal decisions that depend on confirmed features.'],[FileText,'Share the brief','Export agreed work and open questions together.']].map(([Icon,title,desc],i)=><article key={title}><Icon/><h3>{title}</h3><p>{desc}</p></article>)}</section>
+{all.length>0&&<button className="link mt-6" onClick={()=>select(all[0])}>Resume {all[0].name} <ArrowRight/></button>}</main>:
+<main className="wrap workspace"><div className="line"><input className="title" aria-label="Project name" maxLength={70} value={p.name} onChange={e=>update({name:e.target.value})}/><button className="outline" onClick={()=>user?cloud('save'):show('Account')}><Cloud/> Save</button></div>
+{view==='Request'?<section className="panel request"><small>01 / CLIENT REQUEST</small><h2>What did the client say?</h2><p>Paste the original wording. Guest projects stay in this tab.</p>{submitBox}</section>:<>
+<nav>{tabs.map((t,i)=>{let I=[Layers,Network,MessagesSquare,FileText][i];return <button key={t} className={view===t?'active':''} onClick={()=>go(t)}><I/>{t}</button>})}</nav>
+<div className="line summary"><span>{Math.round(100*(ok.length+excluded.length)/rows.length)}% resolved · {ok.length} confirmed · {excluded.length} excluded · {open.length} open</span><span>{p.aiStatus||'Local rules'} · Review before sharing</span></div>
+{view==='Evidence'&&previous.length>0&&<details className="diff" open><summary>Latest reply · {changes.length} changes</summary>{changes.map(r=>{let old=previous.find(x=>x.key===r.key);return <button key={r.key} onClick={()=>pick(r.key)}>{r.key} · {old?.status===r.status?old.value:old?.status||'New'} → {old?.status===r.status?r.value:r.status}</button>})}</details>}
+{view==='Evidence'&&<section className="grid3"><div className="panel"><small>CLIENT MESSAGES</small>{p.sources.map((s,i)=><article key={i}><label>{i?'Reply '+i:'Original request'}</label><p className="source">{selected.id===i&&!selected.manual?<>{s.slice(0,selected.start)}<mark>{selected.q}</mark>{s.slice(selected.start+selected.q.length)}</>:s}</p></article>)}{submitBox}</div>
+<div className="panel"><small>EVIDENCE LEDGER</small>{rows.map(r=><button key={r.key} className={'row '+(selected===r?'active':'')} onClick={()=>pick(r.key)}>{r.key}<span className={colors[r.status]}>{r.status}</span></button>)}</div>
+<div className="panel"><small>DECISION DETAILS</small><h2>{selected.key}</h2><p>{selected.reason}</p>{selected.value&&<blockquote>{selected.value}</blockquote>}<button className="link" onClick={()=>{let v=prompt('Add your own wording. This removes verified status.',selected.value||'');if(v?.trim())update({edits:{...p.edits,[selected.key]:v},custom:null})}}><PenLine/> Edit decision</button>
+{selected.history?.map((x,i)=><p key={i}><History/> Earlier · {x.q}</p>)}
+{selected.key==='Design'&&selected.status!=='Confirmed'&&<><h3>What does “modern” mean?</h3><p>Choose an example to draft a question.</p>{['a minimal layout','animated visuals','a reference site',''].map(v=><button key={v} className={p.fork===v?'active':'outline'} onClick={()=>update({fork:v,custom:null})}>{v||'Other'}</button>)}</>}
+{open.includes(selected)&&<blockquote>{question(selected)}</blockquote>}<button className="primary" onClick={()=>go('Questions')}>Review questions <ArrowRight/></button></div></section>}
+{view==='Questions'&&<section className="panel"><div className="line"><h2>Ask the client</h2><button className="outline" onClick={()=>copy(open.map(question).join('\n'))}><Copy/> Copy questions</button></div><p>Ranked by estimated scope, time, cost and dependencies.</p>{open.map((r,i)=><button className="row" key={r.key} onClick={()=>{pick(r.key);go('Evidence')}}>{i+1}. {question(r)} <span>{r.score}/26</span></button>)}{!open.length&&<p>No open decisions in this catalogue.</p>}{p.ideas.length>0&&<><h3>Gemini suggestions · unverified</h3>{p.ideas.map((x,i)=><blockquote key={i}>{x.question}<p>“{x.quote}”</p></blockquote>)}</>}{submitBox}</section>}
+{view==='Scope map'&&<section className="panel"><div className="line"><h2>Scope Orbit</h2><input aria-label="Rotate scope" type="range" min="-35" max="35" value={angle} onChange={e=>rotate(e.target.value)}/></div><p>Select a node to inspect its evidence. Confirm online payments to reveal methods, currency and provider.</p><div className="orbit" style={{'--angle':angle+'deg'}}><svg className="edges" viewBox="0 0 100 100" preserveAspectRatio="none">{rows.map((r,i)=>{let a=i*2*Math.PI/rows.length,b=rows.findIndex(x=>x.key==='Payments')*2*Math.PI/rows.length,child=['Methods','Provider','Currency'].includes(r.key);return <line key={i} x1={child?50+37*Math.cos(b):50} y1={child?50+40*Math.sin(b):50} x2={50+37*Math.cos(a)} y2={50+40*Math.sin(a)} stroke="var(--accent)" strokeWidth={child?.35:.14} opacity={child?1:.5}/>})}</svg><div className="hub"><FileText/></div>{rows.map((r,i)=>{let a=i*2*Math.PI/rows.length;return <button key={r.key} style={{left:50+37*Math.cos(a)+'%',top:50+40*Math.sin(a)+'%'}} onClick={()=>{pick(r.key);go('Evidence')}}><span className={colors[r.status]}>{['Methods','Provider','Currency'].includes(r.key)?'Payments → ':''}{r.key}<br/>{r.status}</span></button>})}</div></section>}
+{view==='Brief'&&<section className="panel"><div className="line"><h2>Project brief</h2><div className="tools"><button onClick={()=>copy(p.custom??brief)}><Copy/>Copy</button><button className="primary" onClick={()=>window.print()}><Printer/> Print / PDF</button></div></div>{!!tasks.length&&<div className="checklist">{tasks.map((t,i)=><label key={i}><input type="checkbox" disabled={p.custom!=null} checked={(p.done||[]).includes(t)} onChange={e=>update({done:e.target.checked?[...(p.done||[]),t]:p.done.filter(x=>x!==t)})}/> {t}</label>)}</div>}{p.custom!=null&&<button className="link" onClick={()=>update({custom:null})}>User-edited · unverified. Restore generated brief</button>}<p>New evidence or decision edits regenerate this draft. Copy your edits first.</p><textarea aria-label="Editable brief" className="brief" value={p.custom??brief} onChange={e=>update({custom:e.target.value})}/><div className="paper"><h2>{p.name}</h2>{p.custom!=null?'User-edited · unverified':'Client scope · for review'}<pre>{p.custom??brief}</pre></div></section>}
+</>}</main>}
+{modal&&<div className="overlay" onClick={()=>show('')}><section role="dialog" className="panel dialog" onClick={e=>e.stopPropagation()}><div className="line"><h2>{modal}</h2><button aria-label="Close" onClick={()=>show('')}><X/></button></div>
+{modal==='Projects'?<><button className="primary" onClick={()=>start()}><Plus/> New project</button>{all.map(x=><div className="line" key={x.id}><button onClick={()=>select(x)}>{x.name||'Untitled'} <ChevronRight/></button><button aria-label="Delete local project" onClick={()=>{if(confirm('Remove this project from this tab?')){save(all.filter(y=>y!==x));if(id===x.id)go('Home')}}}><Trash2/></button></div>)}<button onClick={()=>{if(confirm('Clear all projects in this tab?')){save([]);go('Home');show('')}}}>Clear session</button></>:!db?<p>Guest mode · projects stay in this browser tab. Connect Supabase on the server to enable sign-in and cloud saves.</p>:user?<><p>{user.email}</p><button onClick={()=>cloud('load')}>Load saved projects</button><button onClick={async()=>{await db.auth.signOut();save([]);go('Home');show('')}}>Sign out and clear session</button></>:<form onSubmit={async e=>{e.preventDefault();let {error}=await db.auth.signInWithOtp({email:e.target.email.value});say(error?.message||'Check your inbox for the sign-in link')}}><input type="email" name="email" required placeholder="Email address"/><button className="primary">Email sign-in link</button></form>}</section></div>}
+{busy&&<div className="overlay"><div className="loader"/>Checking evidence…</div>}{note&&<aside role="status">{note}</aside>}</div>
+}
+createRoot(document.getElementById('root')).render(<App/>)
