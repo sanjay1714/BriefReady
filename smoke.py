@@ -12,7 +12,7 @@ with sync_playwright() as pw:
   def click(t):p.get_by_text(t,exact=True).first.click()
   click('Try a sample')
   p.screenshot(path=f'/tmp/review{w}.png')
-  click('Use sample reply');click('Update scope');click('Scope map');click('Questions');click('Brief')
+  click('Use sample reply');click('Update scope');click('Scope map');click('Questions');click('Final brief')
   assert '5 pages' in p.locator('.brief').input_value()
   p.pdf(path=f'/tmp/demo{w}.pdf')
   p.get_by_label('Switch theme').click()
