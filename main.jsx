@@ -24,7 +24,7 @@ async function submit(){
  let sources=[...p.sources,draft.trim()],ideas=[],aiStatus='',edits={...p.edits}
  for(let r of analyze(sources))if(r.id===sources.length-1&&r.status!=='Unclear')delete edits[r.key]
  wait(true)
- if(ai&&api?.ai)try{let res=await fetch(p.sources.length?'/api/clarify':'/api/analyze',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sources}),signal:AbortSignal.timeout(48000)})
+ if(ai&&api?.ai&&(!db||user))try{const token=db?(await db.auth.getSession()).data.session?.access_token:null;let res=await fetch(p.sources.length?'/api/clarify':'/api/analyze',{method:'POST',headers:{...(token?{Authorization:'Bearer '+token}:{}),'Content-Type':'application/json'},body:JSON.stringify({sources}),signal:AbortSignal.timeout(48000)})
  let data=await res.json()
  if(!res.ok)aiStatus=typeof data.detail==='string'?data.detail:'Request rejected · '+res.status
  else{ideas=data.items;aiStatus=ideas.length?'Gemini suggestions + local rules':'Gemini responded · no matching suggestions'}}catch{aiStatus='Connection interrupted or timed out. Local rules only.'}
@@ -43,7 +43,7 @@ async function cloud(action){
  else{let {data,error}=await db.from('projects').select('data');if(error)throw error;if(!confirm('Load cloud versions over matching local projects?'))return;save(a=>[...data.map(x=>x.data),...a.filter(y=>!data.some(x=>x.data.id===y.id))]);show('Projects')}
  }catch(e){say(e.message)}
 }
-const submitBox=<><textarea aria-label="Client message" maxLength={8000} value={draft} onChange={e=>type(e.target.value)} placeholder={p.sources.length?'Paste the client’s reply…':'Paste the client’s message here…'}/>{api?.ai&&<label><input type="checkbox" checked={ai} onChange={e=>enable(e.target.checked)}/> Send all messages to Gemini for suggestions. Remove sensitive data first.</label>}<div className="line"><button className="link" onClick={()=>type(p.sources.length?reply:sample)}>Use sample {p.sources.length?'reply':'request'}</button><button className="primary" disabled={!draft.trim()||busy} onClick={submit}>{busy?'Checking…':p.sources.length?'Update scope':'Analyse request'} <ArrowRight/></button></div></>
+const submitBox=<><textarea aria-label="Client message" maxLength={8000} value={draft} onChange={e=>type(e.target.value)} placeholder={p.sources.length?'Paste the client’s reply…':'Paste the client’s message here…'}/>{api?.ai&&db&&!user&&<p>Sign in to use Gemini. Guest analysis uses local rules.</p>}{api?.ai&&(!db||user)&&<label><input type="checkbox" checked={ai} onChange={e=>enable(e.target.checked)}/> Send all messages to Gemini for suggestions. Remove sensitive data first.</label>}<div className="line"><button className="link" onClick={()=>type(p.sources.length?reply:sample)}>Use sample {p.sources.length?'reply':'request'}</button><button className="primary" disabled={!draft.trim()||busy} onClick={submit}>{busy?'Checking…':p.sources.length?'Update scope':'Analyse request'} <ArrowRight/></button></div></>
 return <div className={light?'app light':'app'}>
 <header><div className="wrap line"><button className="brand" onClick={()=>go('Home')}><i/>BriefReady</button><div className="tools"><button onClick={()=>show('Projects')}><FolderOpen/>Projects</button><button aria-label="Switch theme" onClick={()=>toggle(!light)}>{light?<Moon/>:<Sun/>}</button><button aria-label="Account" onClick={()=>show('Account')}><UserRound/></button></div></div></header>
 {view==='Home'?<main className="wrap">

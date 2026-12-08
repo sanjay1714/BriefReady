@@ -28,7 +28,22 @@ def validate(data:Check):
     return {'items':[x for x in data.items if any(x.quote in s for s in data.sources)]}
 @app.post('/api/analyze')
 @app.post('/api/clarify')
-async def analyze(data:Input):
+async def analyze(data:Input,request:Request):
+    if os.getenv("RENDER") or os.getenv("RENDER_SERVICE_ID") or os.getenv("SUPABASE_URL"):
+        bearer=request.headers.get("authorization","")
+        if not bearer.startswith("Bearer ") or not bearer[7:].strip():
+            raise HTTPException(401,"Sign in to use Gemini")
+        url=os.getenv("SUPABASE_URL","").rstrip("/")
+        public=os.getenv("SUPABASE_PUBLISHABLE_KEY")
+        if not public or not re.fullmatch(r"https://[a-z0-9-]+[.]supabase[.]co",url):
+            raise HTTPException(503,"Authentication unavailable")
+        try:
+            async with httpx.AsyncClient(timeout=7) as auth:
+                user=await auth.get(url+"/auth/v1/user",headers={"apikey":public,"Authorization":bearer})
+                if user.status_code!=200 or not user.json().get("id") or user.json().get("is_anonymous"):
+                    raise HTTPException(401,"Sign in again to use Gemini")
+        except (httpx.HTTPError,ValueError):
+            raise HTTPException(503,"Authentication unavailable")
     if not key: raise HTTPException(503,'Local review only')
     if sum(map(len,data.sources))>20000: raise HTTPException(413,'Too long')
     now=time.monotonic()
