@@ -22,7 +22,7 @@ class Check(Input):
     items:list[Candidate]=Field(max_length=12)
 @app.get('/api/health')
 def health():
-    return dict(revision='diag2',ai=bool(key),url=os.getenv('SUPABASE_URL'),key=os.getenv('SUPABASE_PUBLISHABLE_KEY'))
+    return dict(revision='diag3',ai=bool(key),url=os.getenv('SUPABASE_URL'),key=os.getenv('SUPABASE_PUBLISHABLE_KEY'))
 @app.post('/api/validate')
 def validate(data:Check):
     return {'items':[x for x in data.items if any(x.quote in s for s in data.sources)]}
@@ -66,8 +66,18 @@ async def analyze(data:Input,request:Request):
                 msg={400:'Request rejected. Check the model configuration and key.',401:'Key rejected. Restart and paste it once.',403:'Access denied. Check project and key permissions.',404:'Model unavailable for this project.',429:'Quota or rate limit reached. Check free usage in AI Studio before retrying.'}.get(status,'Provider unavailable. Try again later.')
                 err=exc.response.text.lower()
                 if status==400:
-                    if 'location' in err or 'region' in err or 'country' in err:
-                        msg='Provider region restriction. Check hosting region and free tier eligibility.'
+                    try:
+                        problem=exc.response.json()['error']
+                        err=str(problem.get('message','')).lower()
+                        code=problem.get('status','')
+                    except (ValueError,KeyError,TypeError,AttributeError):
+                        code=''
+                    if 'free tier' in err or 'billing' in err:
+                        msg='Free tier or billing eligibility issue. Check AI Studio.'
+                    elif 'user location is not supported' in err:
+                        msg='Google reports: User location is not supported for API use.'
+                    elif code=='FAILED_PRECONDITION':
+                        msg='Google FAILED_PRECONDITION. Check AI Studio project eligibility.'
                     elif 'api key' in err or 'api_key' in err:
                         msg='Key rejected. Check the Render key and AI Studio restrictions.'
                     elif 'billing' in err or 'free tier' in err:
@@ -83,6 +93,9 @@ async def analyze(data:Input,request:Request):
                         msg='Invalid request. Check AI Studio project status and Render settings.'
                 if 'API_KEY_INVALID' in exc.response.text or 'API key not valid' in exc.response.text:
                     msg='Invalid API key. Restart and paste it once.'
+                if status==400:
+                    safe=code if code in ('INVALID_ARGUMENT','FAILED_PRECONDITION','OUT_OF_RANGE') else 'OTHER'
+                    print('Gemini diagnostic:',safe,msg,flush=True)
                 raise HTTPException(status, f'Gemini {status} · {msg}') from None
             except httpx.TimeoutException:
                 raise HTTPException(504,'Gemini timed out. Try again with a shorter message.') from None
